@@ -137,9 +137,20 @@ pub fn auto_loop() {
             }
             unsafe { CloseHandle(h) };
         }
-        changed.retain(|p, _| seen.contains_key(p)); // exited
+        retain_and_restore(&mut changed, &seen, restore);
         cpu = seen;
     }
+}
+
+fn retain_and_restore<T: Copy>(changed: &mut HashMap<u32, T>, seen: &HashMap<u32, u64>, mut do_restore: impl FnMut(u32, T)) {
+    changed.retain(|p, c| {
+        if seen.contains_key(p) {
+            true
+        } else {
+            do_restore(*p, *c);
+            false
+        }
+    });
 }
 
 #[cfg(test)]
@@ -163,5 +174,16 @@ mod tests {
         let (born, _) = unsafe { times(h) }.unwrap();
         assert!(born > 0);
         unsafe { CloseHandle(h) };
+    }
+
+    #[test]
+    fn retain_and_restore_restores_dropped_pids() {
+        let mut changed = HashMap::from([(10u32, (1u64, 32u32)), (20, (2, 128))]);
+        let seen = HashMap::from([(20u32, 500u64)]);
+        let mut restored = Vec::new();
+        retain_and_restore(&mut changed, &seen, |pid, c| restored.push((pid, c)));
+        assert_eq!(restored, vec![(10, (1, 32))]);
+        assert!(changed.contains_key(&20));
+        assert!(!changed.contains_key(&10));
     }
 }
